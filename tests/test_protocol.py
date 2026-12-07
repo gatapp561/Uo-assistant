@@ -81,3 +81,22 @@ def test_decoders():
 def test_short_packet_is_raw_not_exception():
     ev = P.decode(b"\x11\x00\x05\x00\x01", True, V.ClientVersion.parse("7.0.102.3"))
     assert isinstance(ev, P.RawPacket) and ev.error
+
+
+def test_localized_message_and_cliloc_journal(tmp_path):
+    import struct
+    from uoassist.data.cliloc import Cliloc
+    from uoassist.world.model import World
+    from uoassist.protocol.reader import PacketWriter
+    ver = V.ClientVersion.parse("7.0.102.3")
+    pkt = (PacketWriter(0xC1, True).u32(0xFFFFFFFF).u16(0xFFFF).u8(6).u16(0x3B2).u16(3)
+           .u32(500956).ascii_fixed("System", 30).raw("Bob\tsword".encode("utf-16-le") + b"\0\0").build())
+    ev = P.decode(pkt, True, ver)
+    assert isinstance(ev, P.LocalizedMessage) and ev.cliloc == 500956 and ev.args == "Bob\tsword"
+    f = tmp_path / "Cliloc.enu"
+    body = b"".join(struct.pack("<iBh", n, 0, len(t.encode())) + t.encode()
+                    for n, t in [(500956, "~1_NAME~ hands you ~2_ITEM~."), (1, "x")])
+    f.write_bytes(b"\x02\x00\x00\x00\x01\x00" + body)
+    w = World(cliloc=Cliloc.load(f))
+    w.apply(ev)
+    assert w.journal[-1].text == "Bob hands you sword." and w.journal[-1].cliloc == 500956

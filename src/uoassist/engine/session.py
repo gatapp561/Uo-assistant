@@ -43,7 +43,7 @@ class AttachRefused(Exception):
 
 class Session:
     def __init__(self, profile: ShardProfile, transport: Transport, account: str | None = None,
-                 client_version: str | None = None):
+                 client_version: str | None = None, cliloc=None):
         ok, why = profile.may_attach(account)
         if not ok:
             raise AttachRefused(why)
@@ -52,7 +52,7 @@ class Session:
         self.version = ClientVersion.parse(client_version or profile.client_version)
         self.lengths = PacketLengths(self.version, profile.packet_lengths)
         self.transport = transport
-        self.world = World()
+        self.world = World(cliloc=cliloc)
         self.gate = FeatureGate(profile)
         self.actions = ActionQueue(self.gate, transport.send_to_server)
         self._subs: dict[type, list[Callable[[object], None]]] = defaultdict(list)

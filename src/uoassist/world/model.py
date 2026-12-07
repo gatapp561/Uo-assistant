@@ -56,10 +56,12 @@ class JournalEntry:
     text: str
     hue: int
     msg_type: int
+    cliloc: int | None = None
 
 
 class World:
-    def __init__(self, journal_size: int = 500):
+    def __init__(self, journal_size: int = 500, cliloc=None):
+        self.cliloc = cliloc  # optional uoassist.data.cliloc.Cliloc
         self.player_serial: int | None = None
         self.mobiles: dict[int, Mobile] = {}
         self.items: dict[int, Item] = {}
@@ -170,6 +172,11 @@ class World:
             setattr(m, ev.kind + "_max", ev.maximum)
         elif isinstance(ev, P.Speech):
             self.journal.append(JournalEntry(ev.serial, ev.name, ev.text, ev.hue, ev.msg_type))
+        elif isinstance(ev, P.LocalizedMessage):
+            text = (self.cliloc.format(ev.cliloc, ev.args) if self.cliloc
+                    else f"#{ev.cliloc}" + (f" {ev.args}" if ev.args else ""))
+            self.journal.append(JournalEntry(ev.serial, ev.name, ev.affix + text if ev.affix else text,
+                                             ev.hue, ev.msg_type, ev.cliloc))
         elif isinstance(ev, P.TargetCursor):
             self.pending_target = None if ev.cursor_type == 3 else ev
 

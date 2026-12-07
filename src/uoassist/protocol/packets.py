@@ -132,6 +132,19 @@ class Speech:  # 0x1C ascii, 0xAE unicode
 
 
 @dataclass
+class LocalizedMessage:  # 0xC1, and 0xCC with affix
+    serial: int
+    graphic: int
+    msg_type: int
+    hue: int
+    font: int
+    cliloc: int
+    name: str
+    args: str
+    affix: str = ""
+
+
+@dataclass
 class TargetCursor:  # 0x6C from server
     cursor_type: int
     cursor_id: int
@@ -322,6 +335,17 @@ def decode(packet: bytes, variable: bool, ver: V.ClientVersion) -> Decoded:
             return Vital(kind, serial, r.u16(), r.u16())
         if pid in (0x1C, 0xAE):
             return _speech(pid, r)
+        if pid in (0xC1, 0xCC):
+            serial, graphic, mtype = r.u32(), r.u16(), r.u8()
+            hue, font, number = r.u16(), r.u16(), r.u32()
+            if pid == 0xCC:
+                r.u8()  # affix flags
+            name = r.ascii(30)
+            affix = r.ascii() if pid == 0xCC else ""
+            raw = r.bytes(r.remaining)
+            enc = "utf-16-be" if pid == 0xCC else "utf-16-le"
+            args = raw.decode(enc, errors="replace").split("\0", 1)[0]
+            return LocalizedMessage(serial, graphic, mtype, hue, font, number, name, args, affix)
         if pid == 0x6C:
             return TargetCursor(r.u8(), r.u32(), r.u8())
         if pid == 0x8C:

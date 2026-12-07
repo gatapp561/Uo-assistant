@@ -52,8 +52,11 @@ class UO:
     def count(self, graphic: int, container: int | None = None, hue: int | None = None) -> int:
         return self.s.world.count(graphic, container, hue)
 
-    def journal_contains(self, text: str, since: int = 0) -> bool:
+    def journal_contains(self, text: str | int, since: int = 0) -> bool:
+        """Match journal text (case-insensitive) or, given an int, a cliloc number."""
         entries = list(self.s.world.journal)[since:]
+        if isinstance(text, int):
+            return any(e.cliloc == text for e in entries)
         return any(text.lower() in e.text.lower() for e in entries)
 
     def allowed(self, feature: Feature) -> bool:
@@ -75,7 +78,7 @@ class UO:
             raise RuntimeError("no input driver: start with an input backend and a keymap")
         await self.s.act_input(feature, driver.presser(action), f"hotkey {action}")
 
-    async def wait_for_journal(self, text: str, timeout: float = 10.0) -> bool:
+    async def wait_for_journal(self, text: str | int, timeout: float = 10.0) -> bool:
         start = len(self.s.world.journal)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:

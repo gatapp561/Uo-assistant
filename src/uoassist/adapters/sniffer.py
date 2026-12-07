@@ -78,6 +78,7 @@ class _Conn:
     dec: huffman.HuffmanDecoder | None = None
     seed_left: int = -1  # client seed bytes still to skip; -1 = not decided yet
     observing: bool = True
+    resync_buf: bytearray | None = None  # set for connections joined mid-session
 
 
 class Sniffer:
@@ -130,16 +131,31 @@ class Sniffer:
             return self.conns[(seg.dst, seg.src)], False
         known = self.login_servers | self.game_servers
         if seg.dst in known or (not self.login_servers and seg.syn and not (seg.flags & 0x10)):
-            c = _Conn(seg.src, seg.dst)
-            self.conns[(seg.src, seg.dst)] = c
+            c = self._new_conn(seg.src, seg.dst, seg.syn)
             return c, True
         if seg.src in known:
-            c = _Conn(seg.dst, seg.src)
-            self.conns[(seg.dst, seg.src)] = c
+            c = self._new_conn(seg.dst, seg.src, seg.syn)
             return c, False
         return None, False
 
+    def _new_conn(self, client: Endpoint, server: Endpoint, saw_syn: bool) -> _Conn:
+        c = _Conn(client, server)
+        if not saw_syn:
+            # Joined an established connection (assistant started after login).
+            # Only the game connection matters then; find a packet boundary.
+            c.kind = "game"
+            c.seed_left = 0
+            c.up_split = PacketSplitter(self.lengths)
+            c.down_split = PacketSplitter(self.lengths)
+            c.resync_buf = bytearray()
+            c.up_observing = False
+            log.info("joined %s -> %s mid-session; resynchronising", client, server)
+        self.conns[(client, server)] = c
+        return c
+
     def _upstream(self, conn: _Conn, data: bytes) -> None:
+        if conn.resync_buf is not None or getattr(conn, "up_observing", True) is False:
+            return  # mid-session: client packet boundaries are unknown, skip upstream
         if conn.kind == "unknown":
             if not self._classify(conn, data):
                 return
@@ -173,6 +189,19 @@ class Sniffer:
         return True
 
     def _downstream(self, conn: _Conn, data: bytes) -> None:
+        if conn.resync_buf is not None:
+            conn.resync_buf += data
+            found = resync_compressed(bytes(conn.resync_buf), self.lengths)
+            if found is None:
+                if len(conn.resync_buf) > 65536:
+                    conn.observing = False
+                    self._warn(f"could not find packet boundaries on {conn.server}; "
+                               "start the assistant before logging in")
+                return
+            data = bytes(conn.resync_buf[found:])
+            conn.resync_buf = None
+            conn.dec = huffman.HuffmanDecoder()
+            log.info("resynchronised on %s at byte %d", conn.server, found)
         if conn.kind == "unknown":
             # Server spoke first or before we classified; game streams are compressed.
             return
@@ -190,3 +219,28 @@ class Sniffer:
     def _warn(self, msg: str) -> None:
         log.warning(msg)
         self.warnings.append(msg)
+
+
+def resync_compressed(buf: bytes, lengths: PacketLengths, need: int = 4) -> int | None:
+    """Find an offset where the Huffman stream starts a packet.
+
+    Every compressed packet ends with the flush code and padding, so packets
+    start on byte boundaries. Accept the first offset from which `need`
+    consecutive packets decode with valid ids and lengths.
+    """
+    for off in range(min(len(buf), 4096)):
+        dec = huffman.HuffmanDecoder()
+        split = PacketSplitter(lengths)
+        count = 0
+        try:
+            for i in range(off, len(buf)):
+                plain = dec.feed(buf[i:i + 1])
+                for _ in split.feed(plain):
+                    count += 1
+                if dec.aligned and split.pending:
+                    break  # a flush ended mid-packet: wrong offset
+                if count >= need and dec.aligned and not split.pending:
+                    return off
+        except FramingError:
+            continue
+    return None

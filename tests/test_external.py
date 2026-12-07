@@ -122,3 +122,15 @@ def test_razor_negotiation_obeyed_without_sending_in_passive_mode():
     s = Session(profile(), PassiveTransport())
     s.on_server_packet(razor_negotiate(1 << 21))
     assert not s.gate.allowed(Feature.AUTO_BANDAGE)
+
+
+def test_sniffer_joins_mid_session_and_resyncs():
+    from helpers import mobile_incoming
+    game = Flow(("192.168.1.10", 50001), LOGIN)  # single-port shard
+    pkts = [status(0x55, "Late", 3, 9), mobile_incoming(0x60, 1, 1), status(0x55, "Late", 4, 9),
+            mobile_incoming(0x61, 2, 2), login_confirm(serial=0x55), status(0x55, "Late", 5, 9)]
+    stream = b"".join(huffman.compress(p) for p in pkts)
+    # The capture starts two bytes into the first packet, with no SYN seen.
+    frames = [frame(LOGIN, game.client, 9000, stream[2:])]
+    s, sn = run_sniffer(frames)
+    assert s.world.player is not None and s.world.player.hits == 5

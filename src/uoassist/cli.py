@@ -127,11 +127,38 @@ def _load_keymap(path: str | None) -> inp.Keymap:
     return inp.Keymap(data.get("keymap", {}), data.get("input", {}).get("window_title", ""))
 
 
+async def _status_loop(s: Session, interval: float = 2.0) -> None:
+    """Print a one-line view of the world every few seconds (read-only)."""
+    seen = 0
+    while True:
+        await asyncio.sleep(interval)
+        me = s.world.player
+        if me:
+            near = s.world.mobiles_near(12)
+            print(f"[{me.name or hex(me.serial)}] hits {me.hits}/{me.hits_max} mana {me.mana}/{me.mana_max} "
+                  f"stam {me.stam}/{me.stam_max} at {me.x},{me.y}  nearby: {len(near)}  "
+                  f"items known: {len(s.world.items)}", flush=True)
+        journal = list(s.world.journal)
+        for e in journal[seen:] if len(journal) >= seen else journal:
+            print(f"   {e.name + ': ' if e.name and e.name != 'System' else ''}{e.text}", flush=True)
+        seen = len(journal)
+
+
 async def _sniff(args) -> int:
     """External mode: passive capture in, OS-level hotkeys out."""
     prof = ShardProfile.load(args.profile)
+    cliloc = None
+    if args.uo_dir:
+        from pathlib import Path
+        from .data.cliloc import Cliloc
+        f = Path(args.uo_dir) / "Cliloc.enu"
+        if f.exists():
+            cliloc = Cliloc.load(f)
+            print(f"loaded {len(cliloc.entries)} localized strings")
+        else:
+            print(f"warning: no Cliloc.enu in {args.uo_dir}; journal shows cliloc numbers")
     try:
-        s = Session(prof, PassiveTransport(), args.account, args.client_version)
+        s = Session(prof, PassiveTransport(), args.account, args.client_version, cliloc)
     except AttachRefused as e:
         print(f"refusing to run: {e}", file=sys.stderr)
         return 2
@@ -151,6 +178,7 @@ async def _sniff(args) -> int:
     hosts = [(prof.host, prof.port)] if prof.host else []
     sn = Sniffer(s.lengths, on_s, on_c, hosts)
     s.actions.start()
+    status_task = asyncio.ensure_future(_status_loop(s)) if args.status else None
     script_task = None
     if args.script:
         from .scripting.api import run_script
@@ -171,6 +199,8 @@ async def _sniff(args) -> int:
             else:
                 await live.capture_rawsock(args.iface, sn.feed_frame)
     finally:
+        if status_task:
+            status_task.cancel()
         await s.actions.stop()
         if cap:
             cap.close()
@@ -180,6 +210,26 @@ async def _sniff(args) -> int:
         print(f"player {me.serial:#x} '{me.name}' at {me.x},{me.y} hits {me.hits}/{me.hits_max}")
     for w in sn.warnings:
         print(f"warning: {w}")
+    return 0
+
+
+def cmd_doctor(args) -> int:
+    import importlib.util
+    import platform
+    import shutil
+    print(f"python {platform.python_version()} on {platform.system()}")
+    def have(mod: str) -> bool:
+        return importlib.util.find_spec(mod) is not None
+    rows = [
+        ("live capture (scapy)", have("scapy"), "pip install scapy" +
+         ("; install Npcap from https://npcap.com" if platform.system() == "Windows" else "")),
+        ("keyboard input (pynput)", have("pynput"), "pip install pynput"),
+        ("keyboard input (xdotool)", bool(shutil.which("xdotool")), "Linux/X11 only: apt install xdotool"),
+        ("screen reading (Pillow)", have("PIL"), "pip install Pillow"),
+        ("desktop UI (PySide6)", have("PySide6"), "pip install PySide6 (UI not built yet)"),
+    ]
+    for name, ok, fix in rows:
+        print(f"  {'ok  ' if ok else 'MISS'} {name}" + ("" if ok else f"  -> {fix}"))
     return 0
 
 
@@ -225,7 +275,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--keymap", help="TOML with [keymap] action = \"F5\" and [input] window_title")
     p.add_argument("--script", help="Python script with async def main(uo)")
     p.add_argument("--record", help="also write decoded packets to a .uocap file")
+    p.add_argument("--status", action="store_true", help="print player state and journal as they change")
+    p.add_argument("--uo-dir", help="UO data folder, for Cliloc.enu journal text")
     p.set_defaults(fn=lambda a: asyncio.run(_sniff(a)))
+
+    p = sub.add_parser("doctor", help="check what this machine needs for each mode")
+    p.set_defaults(fn=cmd_doctor)
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
