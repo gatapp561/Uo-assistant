@@ -1,0 +1,13 @@
+# Pixel boxes of your status bars (left, top, right, bottom) and fill colours.
+# Calibrate from a screenshot of your own client layout.
+[bars.hits]
+box = [100, 200, 210, 204]
+color = [24, 120, 210]
+
+[bars.mana]
+box = [100, 212, 210, 216]
+color = [24, 120, 210]
+
+[bars.stam]
+box = [100, 224, 210, 228]
+color = [24, 120, 210]

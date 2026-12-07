@@ -27,11 +27,8 @@ namespace Assistant
             SDL_Window, OnWndProc, GetStaticData, GetTileData, GetCliloc;
     }
 
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate bool PacketHook(byte[] data, ref int length);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate bool PacketSender(IntPtr data, ref int length);
-    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
     public delegate void VoidHook();
 
     public static class Engine

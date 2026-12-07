@@ -11,8 +11,9 @@ requires-python = ">=3.11"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "Pillow>=10"]
 ui = ["PySide6>=6.6"]
+external = ["scapy>=2.5", "pynput>=1.7", "Pillow>=10"]
 
 [project.scripts]
 uoassist = "uoassist.cli:main"
