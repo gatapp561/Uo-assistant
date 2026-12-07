@@ -39,6 +39,22 @@ the compressed game stream.
 Bind keys in your client first (ClassicUO: Options > Macros) and name them in
 a keymap file. Keys are pressed only while the game window is focused.
 
+## Agents
+
+Always-on helpers configured in a TOML file (`examples/agents.toml`): `heal`
+(press your bandage hotkey under a hits threshold), `cure` (press a cure hotkey
+when poisoned) and `counter` (warn when supplies run low; sends nothing).
+Each one maps to a feature id, so shard rules switch it off.
+
+```
+uoassist sniff profiles/perilous-legends.toml --keymap examples/keymap.toml \
+    --input pynput --agents examples/agents.toml --status --uo-dir "C:/Games/UO"
+```
+
+`uoassist doctor` lists what this machine still needs for each mode. If the
+assistant starts after you are already logged in, it resynchronises on the
+game stream (client-side packets are then skipped until the next login).
+
 ## Scripts
 
 ```python

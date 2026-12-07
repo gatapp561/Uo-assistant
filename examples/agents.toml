@@ -1,0 +1,14 @@
+# Agents act only through hotkeys named in your keymap (examples/keymap.toml).
+[agents.heal]
+hotkey = "bandage_self"
+below = 0.7
+done_text = "You finish applying"
+timeout = 12
+
+[agents.cure]
+enabled = false
+hotkey = "drink_cure"
+
+[agents.counter]
+graphics = { bandages = 0x0E21 }
+warn_below = 20

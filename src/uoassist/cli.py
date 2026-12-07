@@ -183,6 +183,13 @@ async def _sniff(args) -> int:
     if args.script:
         from .scripting.api import run_script
         script_task = asyncio.ensure_future(run_script(args.script, s))
+    agents_task = None
+    if args.agents:
+        from .engine.agents import load_agents, run_agents
+        from .scripting.api import UO
+        agents = load_agents(args.agents)
+        print(f"agents: {', '.join(a.name for a in agents) or 'none enabled'}")
+        agents_task = asyncio.ensure_future(run_agents(agents, UO(s)))
     try:
         if args.pcap:
             for _, link, frame in read_pcap(args.pcap):
@@ -199,8 +206,9 @@ async def _sniff(args) -> int:
             else:
                 await live.capture_rawsock(args.iface, sn.feed_frame)
     finally:
-        if status_task:
-            status_task.cancel()
+        for t in (status_task, agents_task):
+            if t:
+                t.cancel()
         await s.actions.stop()
         if cap:
             cap.close()
@@ -276,6 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--script", help="Python script with async def main(uo)")
     p.add_argument("--record", help="also write decoded packets to a .uocap file")
     p.add_argument("--status", action="store_true", help="print player state and journal as they change")
+    p.add_argument("--agents", help="TOML file with [agents.*] sections (heal, cure, counter)")
     p.add_argument("--uo-dir", help="UO data folder, for Cliloc.enu journal text")
     p.set_defaults(fn=lambda a: asyncio.run(_sniff(a)))
 
