@@ -1,0 +1,9 @@
+# Template for a shard that does not allow third-party assistants.
+# The engine refuses to attach when assistants = "banned".
+[shard]
+name = "Example shard that bans assistants"
+host = "example.invalid"
+port = 2593
+
+[rules]
+assistants = "banned"

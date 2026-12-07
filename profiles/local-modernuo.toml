@@ -1,0 +1,12 @@
+# A ModernUO or ServUO shard running on this machine, used for automated tests.
+[shard]
+name = "Local test shard"
+host = "127.0.0.1"
+port = 2593
+client_version = "7.0.102.3"
+encryption = "none"
+
+[rules]
+assistants = "allowed"
+min_action_delay_ms = 600
+disabled = []

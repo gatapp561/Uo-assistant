@@ -1,0 +1,20 @@
+# Perilous Legends: https://perilouslegends.com
+# Public rules allow only the shard's ClassicUO fork and bundled Razor.
+# Testing by this project is approved by shard staff (recorded 2026-12-07).
+# The shard's own connection checks still apply: staff enable the test build
+# on their side. Nothing in this project works around those checks.
+[shard]
+name = "Perilous Legends"
+host = ""            # fill in from the shard's launcher settings
+port = 2593
+client_version = "7.0.102.3"   # confirm against the shard's ClassicUO fork
+encryption = "none"
+notes = "Custom ClassicUO fork with a new render engine (announced Nov 2026)."
+
+[rules]
+assistants = "approved"
+approval_note = "staff-approved testing to develop and demo features for shard owners"
+approved_accounts = []   # add the test account name(s) to limit the approval
+min_action_delay_ms = 600
+# Shard rules prohibit automated resource or experience gathering.
+disabled = []
