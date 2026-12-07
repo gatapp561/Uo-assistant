@@ -34,13 +34,14 @@ class Agent:
     name = "agent"
     feature = Feature.MACROS
     interval = 0.25
+    enabled = True  # the UI can switch an agent off at runtime
 
     async def step(self, uo) -> None:
         raise NotImplementedError
 
     async def run(self, uo) -> None:
         while True:
-            if uo.allowed(self.feature):
+            if self.enabled and uo.allowed(self.feature):
                 try:
                     await self.step(uo)
                 except FeatureDisabled as e:

@@ -6,8 +6,8 @@ own machine and acts by pressing hotkeys you have bound in your client. Nothing
 is loaded into the client, nothing sits between client and server, and the
 shard needs no changes.
 
-Plan and design: see the project's plan doc. Status: phase 0/1, engine and
-adapters with tests; no UI yet.
+Plan and design: see the project's plan doc. Status: engine, external adapters, agents and a basic window are built
+and tested on synthetic and loopback traffic; not yet run against a live shard.
 
 ## How it attaches
 
@@ -38,6 +38,14 @@ the compressed game stream.
 
 Bind keys in your client first (ClassicUO: Options > Macros) and name them in
 a keymap file. Keys are pressed only while the game window is focused.
+
+## Desktop window
+
+`uoassist ui <profile> [same options as sniff]` opens a window with live
+hits/mana/stamina, supplies, shard-disabled features, agent switches, a script
+runner and the journal (`pip install PySide6`).
+
+![Window preview with sample data](docs/ui-preview.png)
 
 ## Agents
 

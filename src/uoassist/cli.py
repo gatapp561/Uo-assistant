@@ -190,6 +190,10 @@ async def _sniff(args) -> int:
         agents = load_agents(args.agents)
         print(f"agents: {', '.join(a.name for a in agents) or 'none enabled'}")
         agents_task = asyncio.ensure_future(run_agents(agents, UO(s)))
+    s.agents = agents if args.agents else []
+    s.script_tasks = []
+    if getattr(args, "on_ready", None):
+        args.on_ready(s, asyncio.get_running_loop())
     try:
         if args.pcap:
             for _, link, frame in read_pcap(args.pcap):
@@ -219,6 +223,22 @@ async def _sniff(args) -> int:
     for w in sn.warnings:
         print(f"warning: {w}")
     return 0
+
+
+def cmd_ui(args) -> int:
+    from .ui.app import run_ui
+
+    def start(on_ready) -> None:
+        args.on_ready = on_ready
+        if args.pcap:
+            # keep the engine alive after replaying a file so the window stays useful
+            async def go():
+                await _sniff(args)
+                await asyncio.Event().wait()
+            asyncio.run(go())
+        else:
+            asyncio.run(_sniff(args))
+    return run_ui(start)
 
 
 def cmd_doctor(args) -> int:
@@ -287,6 +307,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--agents", help="TOML file with [agents.*] sections (heal, cure, counter)")
     p.add_argument("--uo-dir", help="UO data folder, for Cliloc.enu journal text")
     p.set_defaults(fn=lambda a: asyncio.run(_sniff(a)))
+
+    p = sub.add_parser("ui", help="sniff mode with a desktop window (needs PySide6)")
+    common(p)
+    for a, kw in [("--pcap", {}), ("--iface", {}), ("--keymap", {}), ("--agents", {}), ("--record", {}),
+                  ("--uo-dir", {}), ("--script", {})]:
+        p.add_argument(a, **kw)
+    p.add_argument("--capture", choices=["scapy", "rawsock"], default="scapy")
+    p.add_argument("--input", choices=["dry-run", "pynput", "xdotool"], default="dry-run")
+    p.set_defaults(fn=cmd_ui, status=False)
 
     p = sub.add_parser("doctor", help="check what this machine needs for each mode")
     p.set_defaults(fn=cmd_doctor)
