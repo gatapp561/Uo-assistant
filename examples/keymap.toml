@@ -1,0 +1,10 @@
+# Bind these keys in your client first (ClassicUO: Options > Macros), then
+# name them here. The assistant only ever presses these keys.
+[input]
+window_title = "ClassicUO"   # keys are sent only while this window is focused
+
+[keymap]
+bandage_self = "F5"
+drink_heal = "F6"
+last_target = "F7"
+attack_last = "F8"

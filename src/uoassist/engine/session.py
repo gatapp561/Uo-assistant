@@ -18,10 +18,23 @@ log = logging.getLogger(__name__)
 
 
 class Transport(Protocol):
-    """What an adapter provides: inject whole packets in either direction."""
+    """What an adapter provides: inject whole packets in either direction.
+
+    Passive adapters (the sniffer) set can_send_packets = False and act only
+    through perform() actions such as OS-level key presses."""
 
     def send_to_server(self, packet: bytes) -> None: ...
     def send_to_client(self, packet: bytes) -> None: ...
+
+
+class PassiveTransport:
+    can_send_packets = False
+
+    def send_to_server(self, packet: bytes) -> None:
+        raise RuntimeError("passive mode cannot send packets; use input actions")
+
+    def send_to_client(self, packet: bytes) -> None:
+        raise RuntimeError("passive mode cannot send packets")
 
 
 class AttachRefused(Exception):
@@ -58,7 +71,8 @@ class Session:
         if isinstance(ev, P.RazorNegotiate):
             off = self.gate.apply_negotiation(ev.disallowed_bits)
             log.info("shard negotiation disabled: %s", sorted(f.value for f in off))
-            self.transport.send_to_server(B.razor_negotiate_ack())
+            if getattr(self.transport, "can_send_packets", True):
+                self.transport.send_to_server(B.razor_negotiate_ack())
         self.world.apply(ev)
         for fn in self._subs.get(type(ev), ()):
             fn(ev)
@@ -69,3 +83,6 @@ class Session:
 
     def act(self, feature, packet: bytes, label: str = ""):
         return self.actions.submit(Action(feature, packet, label))
+
+    def act_input(self, feature, perform, label: str = ""):
+        return self.actions.submit(Action(feature, None, label, perform))

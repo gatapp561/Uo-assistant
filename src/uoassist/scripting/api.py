@@ -62,7 +62,27 @@ class UO:
     # ---- actions (each passes the gate and the queue) -------------------
     async def _do(self, feature: Feature, packet: bytes, label: str):
         self.s.gate.require(Feature.SCRIPTING)
+        if not getattr(self.s.transport, "can_send_packets", True):
+            raise RuntimeError(f"'{label}' needs a packet adapter; in external mode bind it to a "
+                               "client hotkey and call uo.hotkey(name)")
         return await self.s.act(feature, packet, label)
+
+    async def hotkey(self, action: str, feature: Feature = Feature.HOTKEYS) -> None:
+        """Press the client hotkey bound to `action` in the keymap (external mode)."""
+        self.s.gate.require(Feature.SCRIPTING)
+        driver = getattr(self.s, "input", None)
+        if driver is None:
+            raise RuntimeError("no input driver: start with an input backend and a keymap")
+        await self.s.act_input(feature, driver.presser(action), f"hotkey {action}")
+
+    async def wait_for_journal(self, text: str, timeout: float = 10.0) -> bool:
+        start = len(self.s.world.journal)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.journal_contains(text, since=start):
+                return True
+            await asyncio.sleep(0.1)
+        return False
 
     async def use(self, item_or_serial) -> None:
         serial = getattr(item_or_serial, "serial", item_or_serial)

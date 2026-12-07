@@ -10,9 +10,12 @@ from collections import Counter
 from . import __version__
 from .adapters import ipc
 from .adapters.proxy import Proxy
+from .adapters import input as inp
+from .adapters.netparse import read_pcap
+from .adapters.sniffer import Sniffer
 from .engine.capture import S2C, C2S, CaptureWriter, NullTransport, read_capture, replay
 from .engine.features import ShardProfile
-from .engine.session import AttachRefused, Session
+from .engine.session import AttachRefused, PassiveTransport, Session
 from .protocol.lengths import PacketLengths
 from .protocol.version import ClientVersion
 
@@ -115,6 +118,71 @@ async def _proxy(args) -> int:
     return 0
 
 
+def _load_keymap(path: str | None) -> inp.Keymap:
+    if not path:
+        return inp.Keymap({})
+    import tomllib
+    from pathlib import Path
+    data = tomllib.loads(Path(path).read_text())
+    return inp.Keymap(data.get("keymap", {}), data.get("input", {}).get("window_title", ""))
+
+
+async def _sniff(args) -> int:
+    """External mode: passive capture in, OS-level hotkeys out."""
+    prof = ShardProfile.load(args.profile)
+    try:
+        s = Session(prof, PassiveTransport(), args.account, args.client_version)
+    except AttachRefused as e:
+        print(f"refusing to run: {e}", file=sys.stderr)
+        return 2
+    s.input = inp.InputDriver(inp.make_backend(args.input), _load_keymap(args.keymap))
+    cap = CaptureWriter(args.record) if args.record else None
+
+    def on_s(p: bytes) -> None:
+        if cap:
+            cap.write(S2C, p)
+        s.on_server_packet(p)
+
+    def on_c(p: bytes) -> None:
+        if cap:
+            cap.write(C2S, p)
+        s.on_client_packet(p)
+
+    hosts = [(prof.host, prof.port)] if prof.host else []
+    sn = Sniffer(s.lengths, on_s, on_c, hosts)
+    s.actions.start()
+    script_task = None
+    if args.script:
+        from .scripting.api import run_script
+        script_task = asyncio.ensure_future(run_script(args.script, s))
+    try:
+        if args.pcap:
+            for _, link, frame in read_pcap(args.pcap):
+                sn.feed_frame(link, frame)
+            if script_task:
+                await script_task
+        else:
+            from . import adapters
+            from .adapters import live
+            bpf = f"tcp and host {prof.host}" if prof.host else "tcp"
+            print(f"watching {args.iface or 'default interface'} for {prof.name} traffic (read-only)")
+            if args.capture == "scapy":
+                await live.capture_scapy(args.iface, bpf, sn.feed_frame)
+            else:
+                await live.capture_rawsock(args.iface, sn.feed_frame)
+    finally:
+        await s.actions.stop()
+        if cap:
+            cap.close()
+    me = s.world.player
+    print(f"packets: {s.stats['s2c']} from server, {s.stats['c2s']} from client")
+    if me:
+        print(f"player {me.serial:#x} '{me.name}' at {me.x},{me.y} hits {me.hits}/{me.hits_max}")
+    for w in sn.warnings:
+        print(f"warning: {w}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="uoassist", description=f"UO assistant engine {__version__}")
     ap.add_argument("-v", "--verbose", action="store_true")
@@ -147,6 +215,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--game-port", type=int, default=2595)
     p.add_argument("--capture", help="record packets to this file")
     p.set_defaults(fn=lambda a: asyncio.run(_proxy(a)))
+
+    p = sub.add_parser("sniff", help="external mode: read traffic passively, act via client hotkeys")
+    common(p)
+    p.add_argument("--pcap", help="read a pcap/pcapng file instead of live capture")
+    p.add_argument("--iface", help="network interface for live capture")
+    p.add_argument("--capture", choices=["scapy", "rawsock"], default="scapy")
+    p.add_argument("--input", choices=["dry-run", "pynput", "xdotool"], default="dry-run")
+    p.add_argument("--keymap", help="TOML with [keymap] action = \"F5\" and [input] window_title")
+    p.add_argument("--script", help="Python script with async def main(uo)")
+    p.add_argument("--record", help="also write decoded packets to a .uocap file")
+    p.set_defaults(fn=lambda a: asyncio.run(_sniff(a)))
 
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,

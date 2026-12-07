@@ -16,9 +16,12 @@ from .features import Feature, FeatureDisabled, FeatureGate
 
 @dataclass
 class Action:
+    """Either a packet for a packet-capable adapter, or a perform() callable
+    (for example an OS-level key press in external mode)."""
     feature: Feature
-    packet: bytes
+    packet: bytes | None = None
     label: str = ""
+    perform: Callable[[], None] | None = None
 
 
 class ActionQueue:
@@ -78,7 +81,10 @@ class ActionQueue:
             wait = self._last_sent + self.min_delay - self._clock()
             if wait > 0:
                 await asyncio.sleep(wait)
-            self._send(action.packet)
+            if action.perform is not None:
+                action.perform()
+            else:
+                self._send(action.packet)
             self._last_sent = self._clock()
             self.sent.append(action)
             if not fut.done():
